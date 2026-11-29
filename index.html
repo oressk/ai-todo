@@ -340,7 +340,7 @@
 <header>
   <h1 class="ttl"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231baf7a'/%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E" alt="">タスク管理</h1>
   <span class="count">年次目標 <span id="n-goal">達成 0/13</span> ／ TODO 43件 ／ ルーティン 10件 ／ やりたい事 17件 ／ 備忘録 0件 ／ X Bookmark <span id="n-bm">…</span>件</span>
-  <div class="asof-row"><span class="asof" data-v="2026-11-30T01:00:50.528+09:00">最終更新 2026/11/30 01:00</span><nav class="hub" aria-label="ほかの管理ページ"><a href="http://192.168.1.81:8789/" title="AIシステム管理（自宅LAN内）" aria-label="AIシステム管理"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%237c3aed'/%3E%3Ctext x='8' y='12.4' text-anchor='middle' font-family='Arial,Helvetica,sans-serif' font-size='12.5' font-weight='700' fill='white'%3ES%3C/text%3E%3C/svg%3E" alt=""></a><a href="http://192.168.1.81:8789/projects/" title="プロジェクト管理（自宅LAN内）" aria-label="プロジェクト管理"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232563eb'/%3E%3Ctext x='8' y='12.4' text-anchor='middle' font-family='Arial,Helvetica,sans-serif' font-size='12.5' font-weight='700' fill='white'%3EP%3C/text%3E%3C/svg%3E" alt=""></a></nav></div>
+  <div class="asof-row"><span class="asof" data-v="2026-11-30T01:04:19.875+09:00">最終更新 2026/11/30 01:04</span><nav class="hub" aria-label="ほかの管理ページ"><a href="http://192.168.1.81:8789/" title="AIシステム管理（自宅LAN内）" aria-label="AIシステム管理"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%237c3aed'/%3E%3Ctext x='8' y='12.4' text-anchor='middle' font-family='Arial,Helvetica,sans-serif' font-size='12.5' font-weight='700' fill='white'%3ES%3C/text%3E%3C/svg%3E" alt=""></a><a href="http://192.168.1.81:8789/projects/" title="プロジェクト管理（自宅LAN内）" aria-label="プロジェクト管理"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232563eb'/%3E%3Ctext x='8' y='12.4' text-anchor='middle' font-family='Arial,Helvetica,sans-serif' font-size='12.5' font-weight='700' fill='white'%3EP%3C/text%3E%3C/svg%3E" alt=""></a></nav></div>
 </header>
 <p class="lead">年ごとの「年次目標」と、「やる必要があること（TODO）」、毎日・毎週の「ルーティン」、「いつかやりたい事」、覚えておきたい「備忘録」、Xでブックマークした投稿の一覧。X BookmarkはGrok Bot、ほかはClaude/Codexが更新しています。</p>
 <div class="tabs" role="tablist" aria-label="種類">
@@ -369,16 +369,23 @@
   // 完了項目は持ち越さない。期限が今週より前なら完了した日の欄に置く。
   // 前の週までに完了した項目は出さない（月曜0時に完了記録へ移る分。古いページを月曜に並べ直すと、以前は今週の月曜に出ていた。2026-11-09 殿の指摘）
   // 依頼中のカテゴリ（r.req にカテゴリ名。名前が「依頼中」で終わるもの）の項目は、期限に関係なく「依頼中」のカードへ（2026-11-13 殿の指定）
+  // 同じ日の中は、頭に時刻がある項目（「【11-】」「【1345-】」の形。カレンダーから入る予定と同じ書き方）を時刻の早い順に先に並べ、
+  // 時刻のない項目はその後ろに元の並び（カテゴリ番号順→項目番号順）のまま置く。週末は土曜→日曜の順（2026-11-30 殿の依頼）
+  const startMin = text => {
+    const m = /^【(\d{1,2}):?(\d{2})?-/.exec(text || "");
+    return m ? Number(m[1]) * 60 + Number(m[2] || 0) : Infinity;
+  };
   const dueBuckets = (rows, today) => {
     const starts = [mondayOf(today), addDays(mondayOf(today), 7)];
     const end = addDays(starts[1], 7);
     const b = {weeks: starts.map(start => ({start, days: [[], [], [], [], [], []]})), later: [], none: [], req: []};
-    const past = [];
+    const past = [], key = new Map();
     rows.forEach(r => {
       if (r.closed && r.closed < starts[0]) return;
       if (r.req) { b.req.push(r); return; }
       let when = r.due;
       if (r.closed && when && when < starts[0]) when = r.closed;
+      key.set(r, {when, min: startMin(r.text)});
       if (!when) b.none.push(r);
       else if (when < starts[0]) past.push(r);
       else if (when >= end) b.later.push(r);
@@ -387,9 +394,14 @@
         w.days[Math.min(5, (new Date(when + "T00:00:00Z").getUTCDay() + 6) % 7)].push(r);
       }
     });
-    const byDue = (x, y) => x.due < y.due ? -1 : x.due > y.due ? 1 : 0;
-    b.later.sort(byDue);
-    b.weeks[0].days[5].push(...past.sort(byDue));
+    // 日付→時刻の順。時刻のない項目どうしは元の並びのまま（sort は安定）
+    const byDayTime = (x, y) => {
+      const a = key.get(x), c = key.get(y);
+      return a.when < c.when ? -1 : a.when > c.when ? 1 : (a.min - c.min) || 0;
+    };
+    b.weeks.forEach(w => w.days.forEach(d => d.sort(byDayTime)));
+    b.later.sort(byDayTime);
+    b.weeks[0].days[5].push(...past.sort(byDayTime));
     return b;
   };
   // 期限別の振り分け（ここまで）
@@ -426,7 +438,9 @@
   const renderDue = box => {
     const rows = [...todoPanel.querySelectorAll(".view-cat tr[data-due]")].map(tr => {
       const sec = tr.closest("tbody").dataset.s || "";
-      return {due: tr.dataset.due, closed: tr.dataset.closed || "", req: REQUEST.test(sec) ? sec : "", tr};
+      const t = tr.querySelector(".tx") || tr.querySelector(".t");  // 完了の行は ✓ の後ろの .tx が本文
+      return {due: tr.dataset.due, closed: tr.dataset.closed || "", req: REQUEST.test(sec) ? sec : "",
+              text: t ? t.textContent.trim() : "", tr};
     });
     const b = dueBuckets(rows, todayJst());
     const week = (w, tag) => weekBlock(weekTitle(w.start), tag, w.days.map((d, i) => [DAY_NAMES[i], d]));
